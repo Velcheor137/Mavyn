@@ -15,11 +15,12 @@ export function useSession(id: string | null): DocumentSession | undefined {
  * Renders `source` (possibly in a worker), keeping the previous result visible while a newer one
  * is computed and discarding out-of-order responses. `debounceMs` batches rapid typing.
  */
-export function useRendered(source: string | undefined, debounceMs: number): { result: RenderResult | null; error: unknown } {
+/** `source`: the text `result` was rendered from. */
+export function useRendered(source: string | undefined, debounceMs: number): { result: RenderResult | null; error: unknown; source: string | null } {
   const { renderMarkdown } = useServices();
   const profile = usePreferences((p) => p.profile);
   const allowHtml = usePreferences((p) => p.allowHtml);
-  const [state, setState] = useState<{ result: RenderResult | null; error: unknown }>({ result: null, error: null });
+  const [state, setState] = useState<{ result: RenderResult | null; error: unknown; source: string | null }>({ result: null, error: null, source: null });
   const seq = useRef(0);
 
   useEffect(() => {
@@ -28,8 +29,8 @@ export function useRendered(source: string | undefined, debounceMs: number): { r
     const timer = setTimeout(
       () => {
         renderMarkdown(source, { profile, allowHtml })
-          .then((result) => mine === seq.current && setState({ result, error: null }))
-          .catch((error: unknown) => mine === seq.current && setState((s) => ({ result: s.result, error })));
+          .then((result) => mine === seq.current && setState({ result, error: null, source }))
+          .catch((error: unknown) => mine === seq.current && setState((s) => ({ ...s, error })));
       },
       state.result ? debounceMs : 0,
     );

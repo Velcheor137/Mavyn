@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { FileDocumentView } from './FileDocumentView.tsx';
 import { CsvTable } from '../sheets/CsvTable.tsx';
 import { useRendered, useSession } from '../hooks.ts';
+import { useReaderEditing } from '../reader-editing.ts';
 import { usePreferences, type ViewMode } from '../preferences.ts';
 import { useServices } from '../services.tsx';
 import { notify, notifyError, reloadDocument, saveAsCopy, setReadingPosition, setViewMode, trashDocument, useWorkspace } from '../workspace.ts';
@@ -130,8 +131,13 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
   const { t } = useTranslation();
   const showReader = mode !== 'source';
   const showEditor = mode !== 'reader';
-  const { result, error } = useRendered(showReader ? session.text : undefined, mode === 'split' ? 150 : 0);
+  const { result, error, source: renderedSource } = useRendered(showReader ? session.text : undefined, mode === 'split' ? 150 : 0);
   const readerRef = useRef<HTMLDivElement>(null);
+  const { caret, remountKey } = useReaderEditing(readerRef, session, renderedSource, result, showReader);
+  /** First source line in view, kept by whichever pane scrolled last; a newly shown pane starts there. */
+  const topLine = useRef(1);
+  const wasReader = useRef(showReader);
+  const readerLine = useRef<number | null>(null);
   const editorHost = useRef<HTMLDivElement>(null);
   const editor = useRef<MarkdownEditor | null>(null);
   const editorLineNumbers = usePreferences((p) => p.editorLineNumbers);
@@ -199,9 +205,12 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
     }
   };
 
-  // Editor lifecycle: created when the source pane is visible.
+  // Editor lifecycle: created when the source pane is visible, where the reader was (its caret,
+  // else its top line).
   useLayoutEffect(() => {
     if (!showEditor || !editorHost.current) return;
+    const line = topLine.current;
+    const at = caret.current;
     const prefs = usePreferences.getState();
     editor.current = createMarkdownEditor({
       parent: editorHost.current,
@@ -209,11 +218,15 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
       fileName,
       options: { lineNumbers: prefs.editorLineNumbers, wrap: prefs.editorWrap },
       ariaLabel: t('editor.label'),
-      onTopLineChange: (line) => {
-        if (mode === 'split') syncReaderToLine(readerRef.current, line);
+      onTopLineChange: (top) => {
+        topLine.current = top;
+        if (mode === 'split') syncReaderToLine(readerRef.current, top);
       },
     });
+    if (at !== null) editor.current.setCursor(at);
+    else if (line > 1) editor.current.scrollToLine(line);
     return () => {
+      if (editor.current?.view.hasFocus) caret.current = editor.current.cursor();
       editor.current?.destroy();
       editor.current = null;
     };
@@ -227,6 +240,17 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
   useEffect(() => {
     editor.current?.setFileName(fileName);
   }, [fileName]);
+
+  // A reader shown again (source → reader or split) starts at the line the editor showed.
+  useLayoutEffect(() => {
+    if (showReader && !wasReader.current) readerLine.current = topLine.current;
+    wasReader.current = showReader;
+  }, [showReader]);
+  useEffect(() => {
+    if (readerLine.current === null || !result || !readerRef.current) return;
+    syncReaderToLine(readerRef.current, readerLine.current);
+    readerLine.current = null;
+  }, [result, showReader]);
 
   // Restore and remember the reading position.
   const restored = useRef(false);
@@ -245,6 +269,7 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
     const fraction = max > 0 ? el.scrollTop / max : 0;
     el.style.setProperty('--progress', String(fraction));
     setReadingPosition(id, fraction);
+    topLine.current = readerTopLine(el);
   };
 
   const onInternalLink = (href: string) => {
@@ -291,7 +316,7 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
               </div>
             )}
             {result ? (
-              <MarkdownView result={result} overrides={overrides} onToggleTask={onToggleTask} onOpenImage={setLightbox} onInternalLink={onInternalLink} />
+              <MarkdownView key={remountKey} result={result} source={renderedSource} overrides={overrides} onToggleTask={onToggleTask} onOpenImage={setLightbox} onInternalLink={onInternalLink} />
             ) : (
               error === null && <p className="muted">{t('app.loading')}</p>
             )}
@@ -304,6 +329,7 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
   );
 }
 
+// Positions come from client rects: table rows and cells have their table as offsetParent.
 function syncReaderToLine(reader: HTMLElement | null, line: number): void {
   if (!reader) return;
   let best: HTMLElement | null = null;
@@ -311,6 +337,25 @@ function syncReaderToLine(reader: HTMLElement | null, line: number): void {
     if (Number(el.dataset.line) <= line) best = el;
     else break;
   }
-  if (best) reader.scrollTop = best.offsetTop - reader.offsetTop - 8;
+  if (best) reader.scrollTop += best.getBoundingClientRect().top - reader.getBoundingClientRect().top - 8;
   else reader.scrollTop = 0;
+}
+
+/** Line of the last block starting at or above the top of the reader (binary search: blocks are in order). */
+function readerTopLine(reader: HTMLElement): number {
+  const blocks = reader.querySelectorAll<HTMLElement>('[data-line]');
+  const top = reader.getBoundingClientRect().top + 8;
+  let lo = 0;
+  let hi = blocks.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (blocks[mid]!.getBoundingClientRect().top <= top) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found < 0 ? 1 : Number(blocks[found]!.dataset.line) || 1;
 }

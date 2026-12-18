@@ -8,6 +8,7 @@ import { useTranslation } from '@mdr/i18n';
 import { CodeBlock } from './CodeBlock.tsx';
 import { MermaidBlock } from './MermaidBlock.tsx';
 import { MarkdownImage } from './MarkdownImage.tsx';
+import { withSourceSpans } from '../reader-editing.ts';
 
 export interface MarkdownViewProps {
   result: RenderResult;
@@ -17,6 +18,8 @@ export interface MarkdownViewProps {
   onOpenImage(src: string): void;
   onInternalLink(href: string): void;
   readOnly?: boolean;
+  /** The text `result` was rendered from: makes the text that maps onto it editable in place. */
+  source?: string | null;
 }
 
 interface TaskContextValue {
@@ -101,7 +104,8 @@ function Link({ node: _node, href, children, ...props }: ComponentProps<'a'> & {
     view.onInternalLink(href);
   };
   return (
-    <a {...props} href={href} onClick={onClick} {...(external ? { target: '_blank', rel: 'noopener noreferrer nofollow' } : {})}>
+    // Not editable in place: in an editable reader a click must still follow the link.
+    <a {...props} href={href} onClick={onClick} contentEditable={false} {...(external ? { target: '_blank', rel: 'noopener noreferrer nofollow' } : {})}>
       <InLinkContext.Provider value={true}>{children}</InLinkContext.Provider>
     </a>
   );
@@ -157,7 +161,7 @@ export const MarkdownView = memo(function MarkdownView(props: MarkdownViewProps)
   const trusted = useMemo(() => new Set(props.result.tasks.map((t) => t.offset)), [props.result.tasks]);
   const content = useMemo(
     () =>
-      toJsxRuntime(props.result.tree, {
+      toJsxRuntime(props.source ? withSourceSpans(props.result.tree, props.source) : props.result.tree, {
         Fragment,
         jsx,
         jsxs,
@@ -166,7 +170,7 @@ export const MarkdownView = memo(function MarkdownView(props: MarkdownViewProps)
         elementAttributeNameCase: 'react',
         stylePropertyNameCase: 'dom',
       }),
-    [props.result.tree],
+    [props.result.tree, props.source],
   );
   const value: ViewContextValue = {
     trusted,
@@ -178,7 +182,13 @@ export const MarkdownView = memo(function MarkdownView(props: MarkdownViewProps)
   };
   return (
     <ViewContext.Provider value={value}>
-      <div className="markdown-body">{content}</div>
+      {props.source ? (
+        <div className="markdown-body" contentEditable suppressContentEditableWarning spellCheck>
+          {content}
+        </div>
+      ) : (
+        <div className="markdown-body">{content}</div>
+      )}
     </ViewContext.Provider>
   );
 });

@@ -9,7 +9,7 @@ import { AppError, encodeText, sha256Hex } from '@mdr/core';
 import { render } from '@mdr/markdown-engine';
 import type { PlatformAdapter } from '@mdr/platform';
 import { Library, MemoryBackend, type LibraryOptions } from '@mdr/storage';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppShell, DEFAULT_PREFERENCES, getSession, initWorkspace, openDocument, resetSyncForTests, resetWorkspaceForTests, ServicesProvider, usePreferences, useSync, type AppServices } from './index.ts';
 
 const platform: PlatformAdapter = {
@@ -100,6 +100,88 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(getSession(id)!.text).toBe(withoutRow);
+  });
+
+  it('edits text in place in the reader without touching the Markdown around it', async () => {
+    const source = '# Title\n\nSome **bold** text\n\n- one\n';
+    const { id } = await setup(source);
+    const body = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('.markdown-body[contenteditable] [data-src-from]')?.closest<HTMLElement>('.markdown-body');
+      if (!el) throw new Error('reader not editable yet');
+      return el;
+    });
+    const text = () => getSession(id)!.text;
+    const input = (inputType: string, data: string | null = null) =>
+      act(() => {
+        body.dispatchEvent(new InputEvent('beforeinput', { inputType, data, bubbles: true, cancelable: true }));
+      });
+    const caretIn = (content: string, offset: number) => {
+      const span = [...body.querySelectorAll('[data-src-from]')].find((s) => s.textContent === content)!;
+      document.getSelection()!.collapse(span.firstChild!, offset);
+    };
+    const rendered = (fragment: string) => waitFor(() => expect(body.textContent).toContain(fragment));
+
+    caretIn('Some ', 4);
+    await input('insertText', ',');
+    expect(text()).toBe('# Title\n\nSome, **bold** text\n\n- one\n');
+    await rendered('Some,');
+    await input('insertText', '!');
+    expect(text()).toBe('# Title\n\nSome,! **bold** text\n\n- one\n');
+    await rendered('Some,!');
+
+    // Backspace at the start of plain text deletes from the bold word, not its asterisks.
+    caretIn(' text', 0);
+    await input('deleteContentBackward');
+    expect(text()).toBe('# Title\n\nSome,! **bol** text\n\n- one\n');
+    await rendered('bol text');
+
+    // Enter in a list item starts the next item; typing goes into it before it has any text.
+    caretIn('one', 3);
+    await input('insertParagraph');
+    await input('insertText', 't');
+    expect(text()).toBe('# Title\n\nSome,! **bol** text\n\n- one\n- t\n');
+    await rendered('one\nt');
+
+    // Enter in a paragraph splits it; Backspace at the start of the new one joins them again.
+    caretIn('Title', 2);
+    await input('insertParagraph');
+    expect(text()).toBe('# Ti\n\ntle\n\nSome,! **bol** text\n\n- one\n- t\n');
+    await rendered('tle');
+    await input('deleteContentBackward');
+    expect(text()).toBe('# Title\n\nSome,! **bol** text\n\n- one\n- t\n');
+
+    await input('historyUndo');
+    expect(text()).toBe('# Ti\n\ntle\n\nSome,! **bol** text\n\n- one\n- t\n');
+  });
+
+  it('opens the source at the caret placed in the reader', async () => {
+    // jsdom has no layout for ranges; CodeMirror measures them when scrolling to the cursor.
+    const range = Range.prototype as unknown as Record<string, unknown>;
+    range.getClientRects = () => [];
+    range.getBoundingClientRect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
+    onTestFinished(() => {
+      delete range.getClientRects;
+      delete range.getBoundingClientRect;
+    });
+    await setup('# Title\n\nFirst paragraph\n\nSecond paragraph\n');
+    const span = await waitFor(() => {
+      const el = [...document.querySelectorAll('[data-src-from]')].find((s) => s.textContent === 'Second paragraph');
+      if (!el) throw new Error('not rendered yet');
+      return el;
+    });
+    act(() => {
+      document.getSelection()!.collapse(span.firstChild!, 6);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
+    const content = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('.cm-content');
+      if (!el || document.activeElement !== el) throw new Error('editor not focused');
+      return el;
+    });
+    const selection = document.getSelection()!;
+    expect(content.contains(selection.anchorNode)).toBe(true);
+    expect(selection.anchorNode!.textContent!.slice(0, selection.anchorOffset)).toBe('Second');
   });
 
   it('favorites, renames and trashes a document from its context menu in the list', async () => {

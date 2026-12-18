@@ -58,7 +58,7 @@ export function MermaidBlock({ code, line }: { code: string; line?: string | und
 
   if (state.kind === 'error') {
     return (
-      <div className="mermaid-block mermaid-error" data-line={line} role="group" aria-label={t('mermaid.error')}>
+      <div className="mermaid-block mermaid-error" data-line={line} contentEditable={false} role="group" aria-label={t('mermaid.error')}>
         <strong>{t('mermaid.error')}</strong>
         <pre>{state.message}</pre>
         <pre className="mermaid-source">
@@ -69,7 +69,7 @@ export function MermaidBlock({ code, line }: { code: string; line?: string | und
   }
 
   return (
-    <figure className="mermaid-block" data-line={line}>
+    <figure className="mermaid-block" data-line={line} contentEditable={false}>
       <div className="mermaid-toolbar">
         <button type="button" className="icon-button" onClick={() => zoom(1.25)} aria-label={t('mermaid.zoomIn')} title={t('mermaid.zoomIn')}>
           <ZoomIn size={14} aria-hidden />

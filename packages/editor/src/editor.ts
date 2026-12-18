@@ -49,6 +49,10 @@ export interface MarkdownEditor {
   view: EditorView;
   setOptions(options: EditorOptions): void;
   scrollToLine(line: number): void;
+  /** Puts the cursor at a source offset, scrolls it into the middle of the view and focuses. */
+  setCursor(offset: number): void;
+  /** Source offset of the cursor. */
+  cursor(): number;
   format(command: FormatCommand): void;
   /** Switches the language after a rename. */
   setFileName(fileName: string): void;
@@ -145,10 +149,6 @@ export function createMarkdownEditor(config: MarkdownEditorConfig): MarkdownEdit
       });
       session.apply(edits, 'editor', 'typing');
     }
-    if (config.onTopLineChange && (update.viewportChanged || update.geometryChanged)) {
-      const block = update.view.lineBlockAtHeight(update.view.scrollDOM.scrollTop);
-      config.onTopLineChange(update.state.doc.lineAt(block.from).number);
-    }
   });
 
   const view = new EditorView({
@@ -188,6 +188,13 @@ export function createMarkdownEditor(config: MarkdownEditorConfig): MarkdownEdit
 
   loadCode();
 
+  // Reported on every scroll: viewport updates miss scrolls within the rendered range.
+  const reportTopLine = () => {
+    const block = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+    config.onTopLineChange?.(view.state.doc.lineAt(block.from).number);
+  };
+  view.scrollDOM.addEventListener('scroll', reportTopLine, { passive: true });
+
   // Mirror edits from other sources (checkbox toggles, undo/redo, external reloads).
   const unsubscribe = session.subscribe((event) => {
     if (!event || event.origin === 'editor') return;
@@ -213,6 +220,14 @@ export function createMarkdownEditor(config: MarkdownEditorConfig): MarkdownEdit
       const target = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)));
       view.dispatch({ effects: EditorView.scrollIntoView(target.from, { y: 'start' }) });
     },
+    setCursor(offset) {
+      const pos = mapper.toPos(view.state.doc, Math.max(0, Math.min(offset, session.text.length)));
+      view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+      view.focus();
+    },
+    cursor() {
+      return mapper.toOffset(view.state.doc, view.state.selection.main.head);
+    },
     format(command) {
       formatCommands[command](view);
       view.focus();
@@ -228,6 +243,7 @@ export function createMarkdownEditor(config: MarkdownEditorConfig): MarkdownEdit
     },
     destroy() {
       destroyed = true;
+      view.scrollDOM.removeEventListener('scroll', reportTopLine);
       unsubscribe();
       view.destroy();
     },

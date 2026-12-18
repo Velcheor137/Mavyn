@@ -50,7 +50,7 @@ export function CodeBlock({ code, language, line }: { code: string; language: st
 
   const lines = code.split('\n').length;
   return (
-    <div className="code-block group" data-line={line}>
+    <div className="code-block group" data-line={line} contentEditable={false}>
       <div className="code-block-header">
         <span className="code-block-lang">{language ?? ''}</span>
         <button type="button" className="icon-button" onClick={() => void copy()} aria-label={t('code.copy')} title={t('code.copy')}>

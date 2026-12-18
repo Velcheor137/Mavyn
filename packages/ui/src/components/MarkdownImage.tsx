@@ -33,7 +33,7 @@ export function MarkdownImage({ src, alt, title, onOpen }: { src: string; alt: s
   const img = <img src={src} alt={alt} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} data-gallery="" />;
   if (!onOpen) return img;
   return (
-    <button type="button" className="image-button" onClick={() => onOpen(src)} aria-label={`${t('image.open')}: ${alt}`}>
+    <button type="button" className="image-button" contentEditable={false} onClick={() => onOpen(src)} aria-label={`${t('image.open')}: ${alt}`}>
       {img}
     </button>
   );

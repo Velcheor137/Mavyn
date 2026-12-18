@@ -722,6 +722,11 @@ body {
   color: var(--color-fg-subtle);
   margin-bottom: 6px;
 }
+/* The reader is editable in place: no focus ring around the whole document. */
+.markdown-body[contenteditable]:focus,
+.markdown-body[contenteditable]:focus-visible {
+  outline: none;
+}
 .block-menu-anchor {
   position: fixed;
   width: 0;
