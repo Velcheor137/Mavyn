@@ -82,6 +82,85 @@ describe('AppShell', () => {
     await waitFor(async () => expect((await library.readContent(id)).text).toBe(source), { timeout: 3000 });
   });
 
+  it('deletes a table row and a list item from the reader via the context menu, with undo', async () => {
+    const user = userEvent.setup();
+    const source = '| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n- one\n- two\n';
+    const { library, id } = await setup(source);
+    fireEvent.contextMenu(await screen.findByText('3'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete table row' }));
+    const withoutRow = '| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n';
+    expect(getSession(id)!.text).toBe(withoutRow);
+    await waitFor(() => expect(screen.queryByText('3')).toBeNull());
+
+    fireEvent.contextMenu(screen.getByText('two'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete list item' }));
+    const withoutItem = '| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n';
+    expect(getSession(id)!.text).toBe(withoutItem);
+    await waitFor(async () => expect((await library.readContent(id)).text).toBe(withoutItem), { timeout: 3000 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(getSession(id)!.text).toBe(withoutRow);
+  });
+
+  it('favorites, renames and trashes a document from its context menu in the list', async () => {
+    const user = userEvent.setup();
+    const { library, id } = await setup('# Keep\n');
+    const row = () => document.querySelector('.doc-row')!;
+    fireEvent.contextMenu(row());
+    await user.click(await screen.findByRole('menuitem', { name: 'Add to favorites' }));
+    await waitFor(async () => expect((await library.getDocument(id)).favorite).toBe(true));
+
+    fireEvent.contextMenu(row());
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename' });
+    const input = within(dialog).getByLabelText('File name');
+    await user.clear(input);
+    await user.type(input, 'kept.md');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect((await library.getDocument(id)).fileName).toBe('kept.md'));
+
+    fireEvent.contextMenu(row());
+    await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
+    await waitFor(async () => expect((await library.getDocument(id)).deletedAt).not.toBeNull());
+  });
+
+  it('shows documents inside their folders and moves them by dragging', async () => {
+    const user = userEvent.setup();
+    const { library, id } = await setup('# Root doc\n');
+    const work = await library.createFolder('Work');
+    const inside = await library.createDocument({ text: '# Inside\n', fileName: 'inside.md', folderId: work.id });
+    await act(() => refreshLibrary());
+    const nav = screen.getByRole('navigation', { name: 'Library navigation' });
+    expect(within(nav).queryByText('Inside')).toBeNull();
+    await user.click(within(nav).getByRole('button', { name: 'Expand Work' }));
+    expect(within(nav).getByText('Inside')).toBeInTheDocument();
+
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? '',
+      get types() {
+        return [...data.keys()];
+      },
+      effectAllowed: '',
+      dropEffect: '',
+    };
+    const workRow = within(nav).getByRole('button', { name: /^Work/ }).closest('.folder-row')!;
+    fireEvent.dragStart(within(nav).getByText('Root doc').closest('li')!, { dataTransfer });
+    fireEvent.dragOver(workRow, { dataTransfer });
+    fireEvent.drop(workRow, { dataTransfer });
+    await waitFor(async () => expect((await library.getDocument(id)).folderId).toBe(work.id));
+
+    data.clear();
+    fireEvent.dragStart(within(nav).getByText('Inside').closest('li')!, { dataTransfer });
+    fireEvent.drop(nav.querySelector('.file-tree')!, { dataTransfer });
+    await waitFor(async () => expect((await library.getDocument(inside.id)).folderId).toBeNull());
+
+    fireEvent.contextMenu(workRow);
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename folder' }));
+    expect(screen.getByRole('dialog', { name: 'Rename folder' })).toBeTruthy();
+  });
+
   it('switches the interface language at runtime', async () => {
     await setup('# Hi\n');
     expect(screen.getAllByText('New document').length).toBeGreaterThan(0);
@@ -194,7 +273,7 @@ describe('AppShell', () => {
     const created = (await library.listDocuments()).find((d) => d.title !== 'Existing')!;
     expect(created.folderId).toBe(folder.id);
     // Visible in the folder the user is looking at.
-    const list = screen.getAllByRole('list').find((l) => l.classList.contains('doc-list'))!;
+    const list = screen.getByRole('navigation', { name: 'Library navigation' });
     expect(within(list).getByText('Untitled')).toBeInTheDocument();
 
     const session = getSession(created.id)!;
@@ -347,7 +426,7 @@ describe('AppShell', () => {
     const added = (await library.listDocuments()).find((d) => d.fileName === 'notes.md')!;
     expect(added.folderId).toBe(folder.id);
     expect(await screen.findByText('File added to “Work”')).toBeInTheDocument();
-    const list = screen.getAllByRole('list').find((l) => l.classList.contains('doc-list'))!;
+    const list = screen.getByRole('navigation', { name: 'Library navigation' });
     expect(within(list).getByText('Notes')).toBeInTheDocument();
   });
 
@@ -395,6 +474,7 @@ describe('AppShell', () => {
     const first = (await library.listDocuments())[0]!;
     await library.updateMeta(first.id, { tags: ['ideas'] });
     await act(() => refreshLibrary());
+    fireEvent.click(screen.getByRole('button', { name: 'Tags' }));
     fireEvent.click(await screen.findByRole('button', { name: /^ideas/ }));
     fireEvent.click(screen.getAllByRole('button', { name: 'New document' })[0]!);
     await waitFor(async () => expect((await library.listDocuments()).filter((d) => d.tags.includes('ideas'))).toHaveLength(2));

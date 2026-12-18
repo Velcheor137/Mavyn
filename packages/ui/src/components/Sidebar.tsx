@@ -1,12 +1,14 @@
-import { compareNames, isTableName, textFormat, type DocumentMeta } from '@mdr/core';
+import { compareNames } from '@mdr/core';
 import { useTranslation } from '@mdr/i18n';
-import { Clock, FileCode2, FileImage, FileSpreadsheet, FileText, FileType, Files, FolderOpen, FolderPlus, Hash, Plus, RotateCcw, Search, Settings, Star, Trash2, X } from 'lucide-react';
+import { Clock, FileCode2, Files, FolderOpen, FolderPlus, Hash, Plus, Search, Settings, Star, Trash2, X } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { useRelativeTime } from '../hooks.ts';
 import { SyncStatus } from './SyncStatus.tsx';
-import { FolderTree } from './FolderTree.tsx';
+import { DocItem } from './DocItem.tsx';
+import { FileTree } from './FileTree.tsx';
 import { LibraryDialog, type LibraryAction } from './LibraryDialogs.tsx';
-import { openDocument, purgeDocument, restoreDocument, search, setSection, useWorkspace, notifyError, type Section } from '../workspace.ts';
+import { openDocument, search, setSection, useWorkspace } from '../workspace.ts';
+
+type View = 'files' | 'favorites' | 'recent' | 'tags' | 'trash';
 
 export function Sidebar({ onNewDocument, onNewFile, onOpenFile, onOpenSettings }: { onNewDocument(): void; onNewFile(): void; onOpenFile(): void; onOpenSettings(): void }) {
   const { t, i18n } = useTranslation();
@@ -18,6 +20,13 @@ export function Sidebar({ onNewDocument, onNewFile, onOpenFile, onOpenSettings }
   const hits = useWorkspace((s) => s.hits);
   const active = useWorkspace((s) => s.active);
   const locale = i18n.language;
+  // The tag list is a view of its own; the section stays "all" until a tag is picked.
+  const [tagsOpen, setTagsOpen] = useState(section.kind === 'tag');
+  const view: View = section.kind === 'folder' ? 'files' : section.kind === 'tag' ? 'tags' : section.kind === 'all' ? (tagsOpen ? 'tags' : 'files') : section.kind;
+  const openView = (next: View) => {
+    setTagsOpen(next === 'tags');
+    setSection(next === 'favorites' || next === 'recent' || next === 'trash' ? { kind: next } : { kind: 'all' });
+  };
 
   const live = documents.filter((d) => d.deletedAt === null);
   const tags = useMemo(() => {
@@ -27,36 +36,34 @@ export function Sidebar({ onNewDocument, onNewFile, onOpenFile, onOpenSettings }
   }, [live, locale]);
 
   const visible = useMemo(() => {
-    const byUpdated = (a: DocumentMeta, b: DocumentMeta) => b.updatedAt.localeCompare(a.updatedAt);
-    switch (section.kind) {
+    switch (view) {
       case 'favorites':
         return live.filter((d) => d.favorite).sort((a, b) => compareNames(a.title, b.title, locale));
       case 'recent':
         return live.filter((d) => d.openedAt).sort((a, b) => b.openedAt!.localeCompare(a.openedAt!)).slice(0, 30);
       case 'trash':
-        return documents.filter((d) => d.deletedAt !== null).sort(byUpdated);
-      case 'tag':
-        return live.filter((d) => d.tags.includes(section.tag)).sort((a, b) => compareNames(a.title, b.title, locale));
-      case 'folder':
-        return live.filter((d) => d.folderId === section.folderId).sort((a, b) => compareNames(a.title, b.title, locale));
+        return documents.filter((d) => d.deletedAt !== null).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       default:
-        return [...live].sort(byUpdated);
+        return [];
     }
-  }, [section, live, documents, locale]);
+  }, [view, live, documents, locale]);
 
   // Documents sharing a title (e.g. conflict copies) are told apart by file name.
   const duplicateTitles = useMemo(() => {
     const seen = new Set<string>();
     const dupes = new Set<string>();
-    for (const doc of visible) (seen.has(doc.title) ? dupes : seen).add(doc.title);
+    for (const doc of documents) (seen.has(doc.title) ? dupes : seen).add(doc.title);
     return dupes;
-  }, [visible]);
-
-  const isSection = (kind: Section['kind'], key?: string) =>
-    section.kind === kind && (key === undefined || (section.kind === 'tag' && section.tag === key) || (section.kind === 'folder' && section.folderId === key));
+  }, [documents]);
 
   const byId = new Map(documents.map((d) => [d.id, d]));
-  const place = section.kind === 'folder' ? folders.find((f) => f.id === section.folderId)?.name : section.kind === 'tag' ? `#${section.tag}` : undefined;
+  const views: Array<[View, ReactNode, string]> = [
+    ['files', <Files key="f" size={15} aria-hidden />, t('sidebar.files')],
+    ['favorites', <Star key="s" size={15} aria-hidden />, t('sidebar.favorites')],
+    ['recent', <Clock key="c" size={15} aria-hidden />, t('sidebar.recent')],
+    ['tags', <Hash key="h" size={15} aria-hidden />, t('sidebar.tags')],
+    ['trash', <Trash2 key="t" size={15} aria-hidden />, t('sidebar.trash')],
+  ];
 
   return (
     <nav className="sidebar" aria-label={t('a11y.mainNavigation')}>
@@ -110,45 +117,65 @@ export function Sidebar({ onNewDocument, onNewFile, onOpenFile, onOpenSettings }
           </ul>
         </div>
       ) : (
-        <div className="sidebar-scroll">
-          <ul className="nav-list">
-            <NavItem icon={<Files size={15} aria-hidden />} label={t('sidebar.allDocuments')} count={live.length} active={isSection('all')} onClick={() => setSection({ kind: 'all' })} />
-            <NavItem icon={<Star size={15} aria-hidden />} label={t('sidebar.favorites')} active={isSection('favorites')} onClick={() => setSection({ kind: 'favorites' })} />
-            <NavItem icon={<Clock size={15} aria-hidden />} label={t('sidebar.recent')} active={isSection('recent')} onClick={() => setSection({ kind: 'recent' })} />
-            <NavItem icon={<Trash2 size={15} aria-hidden />} label={t('sidebar.trash')} active={isSection('trash')} onClick={() => setSection({ kind: 'trash' })} />
-          </ul>
-
-          <div className="sidebar-heading-row">
-            <p className="sidebar-heading">{t('sidebar.folders')}</p>
-            <button type="button" className="icon-button small" onClick={() => setAction({ kind: 'createFolder', parentId: null })} aria-label={t('sidebar.newFolder')} title={t('sidebar.newFolder')}>
-              <FolderPlus size={13} aria-hidden />
-            </button>
-          </div>
-          <FolderTree folders={folders} documents={live} onAction={setAction} />
-
-          {tags.length > 0 && (
-            <>
-              <p className="sidebar-heading">{t('sidebar.tags')}</p>
-              <ul className="nav-list">
-                {tags.map(([tag, count]) => (
-                  <NavItem key={tag} icon={<Hash size={15} aria-hidden />} label={tag} count={count} active={isSection('tag', tag)} onClick={() => setSection({ kind: 'tag', tag })} />
-                ))}
-              </ul>
-            </>
-          )}
-
-          {/* Names the place new and opened documents go to. */}
-          <p className="sidebar-heading">
-            {place ? `${place} · ` : ''}
-            {t('sidebar.documentsCount', { count: visible.length })}
-          </p>
-          {visible.length === 0 && <p className="sidebar-empty">{t(section.kind === 'folder' ? 'sidebar.emptyFolder' : section.kind === 'trash' ? 'sidebar.emptyTrash' : 'sidebar.noDocuments')}</p>}
-          <ul className="doc-list">
-            {visible.map((doc) => (
-              <DocItem key={doc.id} doc={doc} active={active === doc.id} trash={section.kind === 'trash'} showFileName={duplicateTitles.has(doc.title)} />
+        <>
+          <div className="view-tabs" role="toolbar" aria-label={t('sidebar.library')}>
+            {views.map(([key, icon, label]) => (
+              <button key={key} type="button" className={`icon-button view-tab ${view === key ? 'active' : ''}`} aria-pressed={view === key} aria-label={label} title={label} onClick={() => openView(key)}>
+                {icon}
+              </button>
             ))}
-          </ul>
-        </div>
+          </div>
+          <div className="sidebar-scroll">
+            <div className="sidebar-heading-row">
+              <p className="sidebar-heading">{views.find(([key]) => key === view)![2]}</p>
+              {view === 'files' && (
+                <button type="button" className="icon-button small" onClick={() => setAction({ kind: 'createFolder', parentId: null })} aria-label={t('sidebar.newFolder')} title={t('sidebar.newFolder')}>
+                  <FolderPlus size={13} aria-hidden />
+                </button>
+              )}
+            </div>
+
+            {view === 'files' && <FileTree folders={folders} documents={live} onAction={setAction} onNewDocument={onNewDocument} />}
+
+            {view === 'tags' && (
+              <>
+                {tags.length === 0 && <p className="sidebar-empty">{t('sidebar.noTags')}</p>}
+                <ul className="nav-list">
+                  {tags.map(([tag, count]) => {
+                    const open = section.kind === 'tag' && section.tag === tag;
+                    return (
+                      <li key={tag}>
+                        <button type="button" className={`nav-item ${open ? 'active' : ''}`} aria-expanded={open} onClick={() => setSection(open ? { kind: 'all' } : { kind: 'tag', tag })}>
+                          <Hash size={15} aria-hidden />
+                          <span className="truncate">{tag}</span>
+                          <span className="nav-count">{count}</span>
+                        </button>
+                        {open && (
+                          <ul className="folder-children">
+                            {live.filter((d) => d.tags.includes(tag)).sort((a, b) => compareNames(a.title, b.title, locale)).map((doc) => (
+                              <DocItem key={doc.id} doc={doc} active={active === doc.id} compact showFileName={duplicateTitles.has(doc.title)} onAction={setAction} />
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+
+            {(view === 'favorites' || view === 'recent' || view === 'trash') && (
+              <>
+                {visible.length === 0 && <p className="sidebar-empty">{t(view === 'trash' ? 'sidebar.emptyTrash' : 'sidebar.noDocuments')}</p>}
+                <ul className="doc-list">
+                  {visible.map((doc) => (
+                    <DocItem key={doc.id} doc={doc} active={active === doc.id} trash={view === 'trash'} showFileName={duplicateTitles.has(doc.title)} onAction={setAction} />
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </>
       )}
 
       <div className="sidebar-footer">
@@ -163,66 +190,6 @@ export function Sidebar({ onNewDocument, onNewFile, onOpenFile, onOpenSettings }
   );
 }
 
-function NavItem({ icon, label, count, active, onClick }: { icon: ReactNode; label: string; count?: number; active: boolean; onClick(): void }) {
-  return (
-    <li>
-      <button type="button" className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={onClick}>
-        {icon}
-        <span className="truncate">{label}</span>
-        {count !== undefined && <span className="nav-count">{count}</span>}
-      </button>
-    </li>
-  );
-}
-
-function DocItem({ doc, active, trash, showFileName }: { doc: DocumentMeta; active: boolean; trash: boolean; showFileName: boolean }) {
-  const { t, i18n } = useTranslation();
-  const relative = useRelativeTime(i18n.language);
-  const [busy, setBusy] = useState(false);
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (error) {
-      notifyError(error);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <li className="doc-row">
-      <button type="button" className={`doc-item ${active ? 'active' : ''}`} onClick={() => !trash && void openDocument(doc.id)} aria-current={active ? 'true' : undefined} disabled={trash}>
-        <span className="doc-title">
-          <DocIcon mime={doc.kind === 'file' ? doc.mime : undefined} fileName={doc.fileName} />
-          <span className="truncate">{doc.title || t('document.untitled')}</span>
-          {doc.favorite && <Star size={12} aria-hidden className="text-accent shrink-0" fill="currentColor" />}
-        </span>
-        <span className="doc-meta">
-          {showFileName && <span className="truncate">{doc.fileName} · </span>}
-          <time dateTime={doc.updatedAt}>{relative(doc.updatedAt)}</time>
-        </span>
-      </button>
-      {trash && (
-        <div className="doc-row-actions">
-          <button type="button" className="icon-button small" disabled={busy} onClick={() => void run(() => restoreDocument(doc.id))} aria-label={t('document.restore')} title={t('document.restore')}>
-            <RotateCcw size={13} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className="icon-button small text-danger"
-            disabled={busy}
-            onClick={() => window.confirm(t('document.deleteForeverConfirm', { title: doc.title })) && void run(() => purgeDocument(doc.id))}
-            aria-label={t('document.deleteForever')}
-            title={t('document.deleteForever')}
-          >
-            <Trash2 size={13} aria-hidden />
-          </button>
-        </div>
-      )}
-    </li>
-  );
-}
-
 function Highlighted({ text, ranges }: { text: string; ranges: Array<[number, number]> }) {
   const parts: ReactNode[] = [];
   let pos = 0;
@@ -233,12 +200,4 @@ function Highlighted({ text, ranges }: { text: string; ranges: Array<[number, nu
   });
   parts.push(text.slice(pos));
   return <span className="doc-snippet">{parts}</span>;
-}
-
-/** Text documents and each kind of view-only file get a distinct icon. */
-function DocIcon({ mime, fileName }: { mime: string | undefined; fileName: string }) {
-  const Icon = !mime
-    ? isTableName(fileName) ? FileSpreadsheet : textFormat(fileName) === 'plain' ? FileCode2 : FileText
-    : mime === 'application/pdf' ? FileImage : mime.includes('spreadsheet') ? FileSpreadsheet : FileType;
-  return <Icon size={14} aria-hidden className="muted shrink-0" />;
 }

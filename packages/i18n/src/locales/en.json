@@ -8,11 +8,9 @@
   },
   "sidebar": {
     "library": "Library",
-    "allDocuments": "All documents",
     "favorites": "Favorites",
     "recent": "Recent",
     "tags": "Tags",
-    "folders": "Folders",
     "trash": "Trash",
     "search": "Search",
     "searchPlaceholder": "Search documents…",
@@ -23,14 +21,13 @@
     "settings": "Settings",
     "noDocuments": "No documents yet",
     "noResults": "Nothing found",
-    "documentsCount_one": "{{count}} document",
-    "documentsCount_other": "{{count}} documents",
     "searchResults_one": "{{count}} result",
     "searchResults_other": "{{count}} results",
     "clearSearch": "Clear search",
-    "emptyFolder": "This folder is empty. New and opened files will go here.",
     "emptyTrash": "Trash is empty",
-    "newFile": "New file…"
+    "newFile": "New file…",
+    "files": "Files",
+    "noTags": "No tags yet"
   },
   "document": {
     "untitled": "Untitled",
@@ -82,7 +79,12 @@
     "renderFailed": "The preview could not be built",
     "renderFailedHint": "The text is intact and can still be edited in Source view.",
     "renderStale": "Showing the last version that could be rendered. The text itself is intact.",
-    "downloadOriginal": "Download original"
+    "downloadOriginal": "Download original",
+    "open": "Open",
+    "deleteRow": "Delete table row",
+    "deleteItem": "Delete list item",
+    "deleteTable": "Delete table",
+    "deleteBlock": "Delete block"
   },
   "save": {
     "saved": "Saved",

@@ -3,8 +3,8 @@ import { fingerprint } from './hash.ts';
 import { TextHistory } from './history.ts';
 import { applyEdits, type TextEdit } from './text.ts';
 
-/** `table`: the CSV/TSV table view rewrote the text. */
-export type EditOrigin = 'editor' | 'task' | 'history' | 'external' | 'table';
+/** `table`: the CSV/TSV table view rewrote the text. `reader`: a block was deleted in the reader. */
+export type EditOrigin = 'editor' | 'task' | 'history' | 'external' | 'table' | 'reader';
 
 export interface EditEvent {
   edits: TextEdit[];
@@ -101,7 +101,7 @@ export class DocumentSession {
     const before = this._text;
     const after = applyEdits(before, edits);
     if (origin !== 'history') this.history.record(before, edits, group);
-    if (origin === 'task') this.history.seal();
+    if (origin === 'task' || origin === 'reader') this.history.seal();
     this.commit(after, { edits, origin, text: after });
   }
 

@@ -14,7 +14,7 @@ import remarkRehype from 'remark-rehype';
 import { unified, type PluggableList, type Processor } from 'unified';
 import { visit } from 'unist-util-visit';
 import { VFile } from 'vfile';
-import { remarkAnnotate, remarkCallouts } from './plugins/mdast-annotations.ts';
+import { remarkAnnotate, remarkCallouts, SOURCE_MAPPED } from './plugins/mdast-annotations.ts';
 import { rehypeHeadings, rehypeImagePolicy, type TocEntry } from './plugins/hast-post.ts';
 import { remarkTaskOffsets } from './plugins/task-offsets.ts';
 import { sanitizeSchema } from './schema.ts';
@@ -42,10 +42,20 @@ export interface TaskInfo {
   line: number;
 }
 
+/** Source lines of a rendered block; its element carries `data-line` = `line`. */
+export interface BlockInfo {
+  /** mdast node type: `paragraph`, `listItem`, `tableRow`, … */
+  type: string;
+  line: number;
+  endLine: number;
+}
+
 export interface RenderResult {
   tree: HastRoot;
   toc: TocEntry[];
   tasks: TaskInfo[];
+  /** Blocks in document order (see `deleteBlock`). */
+  blocks: BlockInfo[];
   frontmatter: string | null;
   /** Fingerprint of the exact source this result was rendered from. */
   sourceFingerprint: string;
@@ -54,6 +64,7 @@ export interface RenderResult {
 declare module 'vfile' {
   interface DataMap {
     tasks: TaskInfo[];
+    blocks: BlockInfo[];
     frontmatter: string | null;
   }
 }
@@ -61,8 +72,12 @@ declare module 'vfile' {
 function remarkCollect() {
   return (tree: MdastRoot, file: VFile) => {
     const tasks: TaskInfo[] = [];
+    const blocks: BlockInfo[] = [];
     let frontmatter: string | null = null;
     visit(tree, (node) => {
+      if (SOURCE_MAPPED.has(node.type) && node.position) {
+        blocks.push({ type: node.type, line: node.position.start.line, endLine: node.position.end.line });
+      }
       if (node.type === 'listItem') {
         const offset = (node as ListItem).data?.taskOffset;
         if (offset !== undefined && typeof node.checked === 'boolean') {
@@ -74,6 +89,7 @@ function remarkCollect() {
       }
     });
     file.data.tasks = tasks;
+    file.data.blocks = blocks;
     file.data.frontmatter = frontmatter;
   };
 }
@@ -130,6 +146,7 @@ export function render(source: string, options: RenderOptions = {}): RenderResul
     tree,
     toc: file.data.toc ?? [],
     tasks: file.data.tasks ?? [],
+    blocks: file.data.blocks ?? [],
     frontmatter: file.data.frontmatter ?? null,
     sourceFingerprint: fingerprint(source),
   };

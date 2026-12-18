@@ -38,6 +38,8 @@ export interface WorkspaceSnapshot {
   positions: Record<string, number>;
   /** Sidebar section that was open (validated against the library on load). */
   section?: unknown;
+  /** Folders open in the sidebar tree. */
+  expanded: string[];
 }
 
 export const ACCENTS = ['#5e6ad2', '#0e8a6a', '#d9480f', '#c2255c', '#1c7ed6', '#7048e8', '#495057'] as const;
@@ -142,6 +144,7 @@ export function loadWorkspaceSnapshot(): WorkspaceSnapshot {
     viewModes: raw?.viewModes && typeof raw.viewModes === 'object' ? raw.viewModes : {},
     positions: raw?.positions && typeof raw.positions === 'object' ? raw.positions : {},
     section: raw?.section && typeof raw.section === 'object' ? raw.section : null,
+    expanded: strings(raw?.expanded),
   };
 }
 

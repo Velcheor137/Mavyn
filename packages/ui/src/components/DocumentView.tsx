@@ -1,7 +1,7 @@
 import { AppError, encodeDocumentText, isTableName, textFormat, toAppError, type DocumentSession } from '@mdr/core';
 import { createMarkdownEditor, type FormatCommand, type MarkdownEditor } from '@mdr/editor';
 import { useTranslation } from '@mdr/i18n';
-import { toggleTask } from '@mdr/markdown-engine';
+import { deleteBlock, toggleTask, type BlockInfo } from '@mdr/markdown-engine';
 import { AlertTriangle, BookOpen, Code2, Columns2, Download, Redo2, Table2, Trash2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { FileDocumentView } from './FileDocumentView.tsx';
@@ -10,6 +10,7 @@ import { useRendered, useSession } from '../hooks.ts';
 import { usePreferences, type ViewMode } from '../preferences.ts';
 import { useServices } from '../services.tsx';
 import { notify, notifyError, reloadDocument, saveAsCopy, setReadingPosition, setViewMode, trashDocument, useWorkspace } from '../workspace.ts';
+import { BlockMenu, blockAt, type BlockTarget } from './BlockMenu.tsx';
 import { DocumentMenu } from './DocumentMenu.tsx';
 import { EditorToolbar } from './EditorToolbar.tsx';
 import { ImageLightbox } from './ImageLightbox.tsx';
@@ -137,6 +138,7 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
   const editorWrap = usePreferences((p) => p.editorWrap);
   const [overrides, setOverrides] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const [blockMenu, setBlockMenu] = useState<BlockTarget | null>(null);
   /**
    * Fingerprint of the text for which the rendered task offsets are valid. A task toggle replaces
    * one character, so offsets stay valid across consecutive toggles; any other edit invalidates
@@ -174,6 +176,28 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
     },
     [session],
   );
+
+  // Right click on a block (no text selected, not a link or control): delete it from the source.
+  const onReaderContextMenu = (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    if (!result || document.getSelection()?.toString() || target.closest('a, button, input, img, summary')) return;
+    const block = blockAt(target, result.blocks);
+    if (!block) return;
+    event.preventDefault();
+    setBlockMenu({ x: event.clientX, y: event.clientY, block });
+  };
+
+  const onDeleteBlock = (block: BlockInfo) => {
+    try {
+      // Same validity as task offsets: the text rendered, or that text with only tasks toggled.
+      if (offsetsValidFor.current === null) throw new AppError('edit.stale_revision');
+      session.apply([deleteBlock(session.text, block, offsetsValidFor.current)], 'reader');
+    } catch (error) {
+      const code = toAppError(error).code;
+      if (code === 'edit.stale_revision') notify(`errors.${code}`, 'error');
+      else notifyError(error);
+    }
+  };
 
   // Editor lifecycle: created when the source pane is visible.
   useLayoutEffect(() => {
@@ -251,7 +275,7 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
       {showReader && (
         <section ref={readerRef} className="reader-pane" onScroll={onReaderScroll} onDoubleClick={onReaderDoubleClick} tabIndex={-1} data-reader-scroll="">
           <div className="reader-progress" aria-hidden />
-          <article className="reader-content">
+          <article className="reader-content" onContextMenu={onReaderContextMenu}>
             {error !== null && (
               <div className="banner banner-warning render-error" role="alert">
                 <AlertTriangle size={16} aria-hidden className="shrink-0 mt-0.5" />
@@ -274,6 +298,7 @@ function DocumentPanes({ id, session, mode, fileName }: { id: string; session: D
           </article>
         </section>
       )}
+      <BlockMenu target={blockMenu} onDelete={onDeleteBlock} onClose={() => setBlockMenu(null)} />
       <ImageLightbox src={lightbox} container={readerRef} onClose={() => setLightbox(null)} onNavigate={setLightbox} />
     </div>
   );

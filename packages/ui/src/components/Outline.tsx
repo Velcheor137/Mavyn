@@ -38,7 +38,7 @@ export function Outline({ id }: { id: string }) {
   };
 
   return (
-    <aside className="outline" aria-label={t('document.toc')}>
+    <aside className="outline-panel" aria-label={t('document.toc')}>
       {markdown && <section>
         <h2 className="panel-heading">{t('document.toc')}</h2>
         {result && result.toc.length === 0 && <p className="muted small">{t('document.noHeadings')}</p>}

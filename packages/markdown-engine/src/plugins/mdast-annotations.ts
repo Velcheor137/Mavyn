@@ -1,7 +1,7 @@
 import type { Blockquote, Paragraph, Root, Text } from 'mdast';
 import { visit } from 'unist-util-visit';
 
-const SOURCE_MAPPED = new Set([
+export const SOURCE_MAPPED = new Set([
   'heading',
   'paragraph',
   'blockquote',
@@ -9,6 +9,7 @@ const SOURCE_MAPPED = new Set([
   'listItem',
   'code',
   'table',
+  'tableRow',
   'thematicBreak',
   'math',
   'html',

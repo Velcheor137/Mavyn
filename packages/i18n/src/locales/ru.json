@@ -8,11 +8,9 @@
   },
   "sidebar": {
     "library": "Библиотека",
-    "allDocuments": "Все документы",
     "favorites": "Избранное",
     "recent": "Недавние",
     "tags": "Теги",
-    "folders": "Папки",
     "trash": "Корзина",
     "search": "Поиск",
     "searchPlaceholder": "Поиск по документам…",
@@ -23,18 +21,15 @@
     "settings": "Настройки",
     "noDocuments": "Документов пока нет",
     "noResults": "Ничего не найдено",
-    "documentsCount_one": "{{count}} документ",
-    "documentsCount_few": "{{count}} документа",
-    "documentsCount_many": "{{count}} документов",
-    "documentsCount_other": "{{count}} документа",
     "searchResults_one": "{{count}} результат",
     "searchResults_few": "{{count}} результата",
     "searchResults_many": "{{count}} результатов",
     "searchResults_other": "{{count}} результата",
     "clearSearch": "Очистить поиск",
-    "emptyFolder": "В папке пока пусто. Новые и открытые файлы попадут сюда.",
     "emptyTrash": "Корзина пуста",
-    "newFile": "Новый файл…"
+    "newFile": "Новый файл…",
+    "files": "Файлы",
+    "noTags": "Тегов пока нет"
   },
   "document": {
     "untitled": "Без названия",
@@ -92,7 +87,12 @@
     "renderFailed": "Не удалось построить предпросмотр",
     "renderFailedHint": "Текст цел, его можно открыть и править в режиме «Исходник».",
     "renderStale": "Показана последняя версия, которую удалось отрисовать. Сам текст цел.",
-    "downloadOriginal": "Скачать оригинал"
+    "downloadOriginal": "Скачать оригинал",
+    "open": "Открыть",
+    "deleteRow": "Удалить строку таблицы",
+    "deleteItem": "Удалить пункт списка",
+    "deleteTable": "Удалить таблицу",
+    "deleteBlock": "Удалить блок"
   },
   "save": {
     "saved": "Сохранено",

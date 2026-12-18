@@ -55,6 +55,8 @@ interface WorkspaceState {
   viewModes: Record<string, ViewMode>;
   positions: Record<string, number>;
   section: Section;
+  /** Folders open in the sidebar tree. */
+  expanded: string[];
   query: string;
   hits: SearchHit[] | null;
   toasts: Toast[];
@@ -75,6 +77,7 @@ export const useWorkspace = create<WorkspaceState>(() => ({
   viewModes: {},
   positions: {},
   section: { kind: 'all' },
+  expanded: [],
   query: '',
   hits: null,
   toasts: [],
@@ -92,13 +95,33 @@ export function svcForFiles(): AppServices {
 }
 
 function persist(): void {
-  const { tabs, active, viewModes, positions, section } = useWorkspace.getState();
-  saveWorkspaceSnapshot({ tabs, active, viewModes, positions, section });
+  const { tabs, active, viewModes, positions, section, expanded } = useWorkspace.getState();
+  saveWorkspaceSnapshot({ tabs, active, viewModes, positions, section, expanded });
 }
 
 /** Opens a sidebar section (folder, tag, …) and remembers it for the next start. */
 export function setSection(section: Section): void {
   useWorkspace.setState({ section });
+  persist();
+}
+
+export function setFolderExpanded(id: string, open: boolean): void {
+  const { expanded } = useWorkspace.getState();
+  if (expanded.includes(id) === open) return;
+  useWorkspace.setState({ expanded: open ? [...expanded, id] : expanded.filter((x) => x !== id) });
+  persist();
+}
+
+/** Opens a folder and all folders above it in the tree (cycle-safe). */
+export function revealFolder(id: string | null): void {
+  const { folders, expanded } = useWorkspace.getState();
+  const next = new Set(expanded);
+  for (let current = id; current !== null && !next.has(current); ) {
+    next.add(current);
+    current = folders.find((f) => f.id === current)?.parentId ?? null;
+  }
+  if (next.size === expanded.length) return;
+  useWorkspace.setState({ expanded: [...next] });
   persist();
 }
 
@@ -178,6 +201,7 @@ export async function initWorkspace(appServices: AppServices): Promise<void> {
   const tabs = snapshot.tabs.filter((id) => known.has(id));
   useWorkspace.setState({
     section: restoredSection(snapshot.section, documents, folders),
+    expanded: snapshot.expanded.filter((id) => folders.some((f) => f.id === id)),
     tabs,
     active: snapshot.active && tabs.includes(snapshot.active) ? snapshot.active : (tabs[0] ?? null),
     viewModes: snapshot.viewModes,
@@ -559,5 +583,5 @@ export function resetWorkspaceForTests(): void {
   for (const session of sessions.values()) session.dispose();
   sessions.clear();
   services = null;
-  useWorkspace.setState({ ready: false, documents: [], folders: [], tabs: [], active: null, viewModes: {}, positions: {}, section: { kind: 'all' }, query: '', hits: null, toasts: [] });
+  useWorkspace.setState({ ready: false, documents: [], folders: [], tabs: [], active: null, viewModes: {}, positions: {}, section: { kind: 'all' }, expanded: [], query: '', hits: null, toasts: [] });
 }
